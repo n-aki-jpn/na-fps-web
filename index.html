@@ -1,14 +1,22 @@
 <!DOCTYPE html>
-<html lang="en-us">
+<html lang="ja">
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Unity Web Player | na-fps</title>
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="ZOO ROYALE">
+    <meta name="theme-color" content="#16301b">
+    <title>ZOO ROYALE | na-fps</title>
     <link rel="shortcut icon" href="TemplateData/favicon.ico">
     <link rel="stylesheet" href="TemplateData/style.css">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
   </head>
   <body>
-    <div id="unity-container" class="unity-desktop">
+    <div id="unity-container">
       <div id="unity-fullscreen-container">
         <canvas id="unity-canvas" width="960" height="600" tabindex="-1"></canvas>
         <div id="unity-loading-container">
@@ -21,24 +29,104 @@
         </div>
       </div>
       <div id="unity-warning"> </div>
-      <div id="unity-footer">
-        <div id="unity-logo-title-footer"></div>
-        <div id="unity-fullscreen-button"></div>
-        <div id="unity-build-title">na-fps</div>
+    </div>
+    <div id="orientation-overlay" aria-live="polite">
+      <div class="orientation-card">
+        <svg class="orientation-icon" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="18" y="8" width="28" height="48" rx="5"></rect>
+          <line x1="29" y1="49" x2="35" y2="49"></line>
+        </svg>
+        <div class="orientation-title">スマホを横向きにしてください</div>
+        <div class="orientation-sub">Rotate to Landscape</div>
       </div>
     </div>
     <script>
-      let canvas = document.querySelector("#unity-canvas");
-      let fullscreenContainer = document.querySelector("#unity-fullscreen-container");
+      window.addEventListener("load", function () {
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.register("./sw.js").catch(function (err) {
+            console.warn("[PWA] Service Worker registration failed:", err);
+          });
+        }
+      });
 
-      // Shows a temporary message banner/ribbon for a few seconds, or
-      // a permanent error message on top of the canvas if type=='error'.
-      // If type=='warning', a yellow highlight color is used.
-      // Modify or remove this function to customize the visually presented
-      // way that non-critical warnings and error messages are presented to the
-      // user.
+      (function setupMobileLandscapeSupport() {
+        var overlay = document.getElementById("orientation-overlay");
+        var fullscreenTarget = document.getElementById("unity-fullscreen-container") || document.documentElement;
+        var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+          (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+        function tryLockLandscape() {
+          try {
+            if (screen.orientation && typeof screen.orientation.lock === "function") {
+              Promise.resolve(screen.orientation.lock("landscape")).catch(function () {});
+            }
+          } catch (e) {}
+        }
+
+        function updateOrientationOverlay() {
+          if (!overlay) return;
+          var isPortrait = (window.matchMedia && window.matchMedia("(orientation: portrait)").matches) ||
+            window.innerHeight > window.innerWidth;
+          if (isPortrait) {
+            overlay.classList.add("is-portrait");
+          } else {
+            overlay.classList.remove("is-portrait");
+            window.scrollTo(0, 0);
+          }
+        }
+
+        updateOrientationOverlay();
+        window.addEventListener("resize", updateOrientationOverlay, { passive: true });
+        window.addEventListener("orientationchange", updateOrientationOverlay, { passive: true });
+        if (screen.orientation && typeof screen.orientation.addEventListener === "function") {
+          screen.orientation.addEventListener("change", updateOrientationOverlay);
+        }
+
+        if (isMobile) {
+          var handledFirstGesture = false;
+          function onFirstUserGesture() {
+            if (handledFirstGesture) return;
+            handledFirstGesture = true;
+            window.removeEventListener("pointerdown", onFirstUserGesture);
+            window.removeEventListener("touchstart", onFirstUserGesture);
+            window.removeEventListener("click", onFirstUserGesture);
+
+            try {
+              var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+              if (!fsEl && fullscreenTarget) {
+                var req = fullscreenTarget.requestFullscreen
+                  ? fullscreenTarget.requestFullscreen({ navigationUI: "hide" })
+                  : (fullscreenTarget.webkitRequestFullscreen ? fullscreenTarget.webkitRequestFullscreen() : null);
+                if (req && typeof req.then === "function") {
+                  req.then(tryLockLandscape).catch(function () {
+                    tryLockLandscape();
+                  });
+                  return;
+                }
+              }
+            } catch (e) {}
+
+            tryLockLandscape();
+          }
+
+          window.addEventListener("pointerdown", onFirstUserGesture, { passive: true, once: true });
+          window.addEventListener("touchstart", onFirstUserGesture, { passive: true, once: true });
+          window.addEventListener("click", onFirstUserGesture, { passive: true, once: true });
+          document.addEventListener("fullscreenchange", function () {
+            if (document.fullscreenElement) {
+              tryLockLandscape();
+            }
+          });
+        }
+      })();
+
+      var container = document.querySelector("#unity-container");
+      var canvas = document.querySelector("#unity-canvas");
+      var loadingContainer = document.querySelector("#unity-loading-container");
+      var progressBarFull = document.querySelector("#unity-progress-bar-full");
+      var warningBanner = document.querySelector("#unity-warning");
+
       function unityShowBanner(msg, type) {
-        var warningBanner = document.querySelector("#unity-warning");
         function updateBannerVisibility() {
           warningBanner.style.display = warningBanner.children.length ? 'block' : 'none';
         }
@@ -64,68 +152,18 @@
         frameworkUrl: buildUrl + "/na-fps-web.framework.js.unityweb",
         codeUrl: buildUrl + "/na-fps-web.wasm.unityweb",
         streamingAssetsUrl: "StreamingAssets",
-
-        // If you have a custom web site structure, or want to place multiple Unity build instances on the same page,
-        // you can pass fullscreenElementID: "my-unity-fullscreen-container-id", in this configuration field to
-        // explicitly point to the element tree root that is displayed in fullscreen mode.
         fullscreenElementID: "unity-fullscreen-container",
-
         companyName: "DefaultCompany",
         productName: "na-fps",
         productVersion: "1.0",
-        showBanner: unityShowBanner,
-        // errorHandler: function(err, url, line) {
-        //    alert("error " + err + " occurred at line " + line);
-        //    // Return 'true' if you handled this error and don't want Unity
-        //    // to process it further, 'false' otherwise.
-        //    return true;
-        // },
+        showBanner: unityShowBanner
       };
 
-      // By default, Unity keeps WebGL canvas render target size matched with
-      // the DOM size of the canvas element (scaled by window.devicePixelRatio)
-      // Set this to false if you want to decouple this synchronization from
-      // happening inside the engine, and you would instead like to size up
-      // the canvas DOM size and WebGL render target sizes yourself.
-      // config.matchWebGLToCanvasSize = false;
-
-      // If you would like all file writes inside Unity Application.persistentDataPath
-      // directory to automatically persist so that the contents are remembered when
-      // the user revisits the site the next time, uncomment the following line:
-      // config.autoSyncPersistentDataPath = true;
-      // This autosyncing is currently not the default behavior to avoid regressing
-      // existing user projects that might rely on the earlier manual
-      // JS_FileSystem_Sync() behavior, but in future Unity version, this will be
-      // expected to change.
-
-      if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-        // Mobile device style: fill the whole browser client area with the game canvas:
-
-        var meta = document.createElement('meta');
-        meta.name = 'viewport';
-        meta.content = 'width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, shrink-to-fit=yes';
-        document.getElementsByTagName('head')[0].appendChild(meta);
-        document.querySelector("#unity-container").className = "unity-mobile";
-        canvas.className = "unity-mobile";
-
-        // To lower canvas resolution on mobile devices to gain some
-        // performance, uncomment the following line:
-        // config.devicePixelRatio = 1;
-
-
-      } else {
-        // Desktop style: Render the game canvas container in a window that can be maximized to fullscreen:
-        fullscreenContainer.style.width = "960px";
-        fullscreenContainer.style.height = "600px";
-      }
 
 
       var script = document.createElement("script");
       script.src = loaderUrl;
       script.onload = () => {
-        const loadingContainer = document.querySelector("#unity-loading-container");
-        const progressBarFull = document.querySelector("#unity-progress-bar-full");
-
         createUnityInstance(canvas, config, (progress) => {
           if (progress < 1) {
             loadingContainer.style.display = "block";
@@ -134,17 +172,11 @@
             loadingContainer.style.display = "none";
           }
         }).then((unityInstance) => {
-                document.querySelector("#unity-fullscreen-button").onclick = () => {
-                  unityInstance.SetFullscreen(1);
-                };
-
-              }).catch((message) => {
-                alert(message);
-              });
-            };
-
+        }).catch((message) => {
+          alert(message);
+        });
+      };
       document.body.appendChild(script);
-
     </script>
   </body>
 </html>
