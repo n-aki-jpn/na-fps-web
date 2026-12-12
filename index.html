@@ -39,6 +39,8 @@
         </div>
         <input id="mobile-text-input-field" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
         <div class="mobile-input-actions">
+          <button id="mobile-text-input-backspace" class="mobile-input-btn backspace" type="button">⌫ 1文字削除</button>
+          <button id="mobile-text-input-clear" class="mobile-input-btn clear" type="button">全消去</button>
           <button id="mobile-text-input-cancel" class="mobile-input-btn cancel" type="button">キャンセル</button>
           <button id="mobile-text-input-confirm" class="mobile-input-btn confirm" type="button">決定</button>
         </div>
@@ -68,11 +70,23 @@
         var titleEl = document.getElementById("mobile-text-input-title");
         var countEl = document.getElementById("mobile-text-input-count");
         var inputEl = document.getElementById("mobile-text-input-field");
+        var backspaceBtn = document.getElementById("mobile-text-input-backspace");
+        var clearBtn = document.getElementById("mobile-text-input-clear");
         var cancelBtn = document.getElementById("mobile-text-input-cancel");
         var confirmBtn = document.getElementById("mobile-text-input-confirm");
         var activeGoName = "";
         var activeMethod = "";
+        var activeCancelMethod = "";
         var activeMaxLen = 12;
+
+        function stopBubble(e) {
+          if (e) e.stopPropagation();
+        }
+        if (overlay) {
+          ["keydown", "keyup", "keypress", "input", "beforeinput", "touchstart", "touchend", "pointerdown", "pointerup", "mousedown"].forEach(function (evtName) {
+            overlay.addEventListener(evtName, stopBubble, false);
+          });
+        }
 
         function updateCounter() {
           if (!countEl || !inputEl) return;
@@ -83,14 +97,42 @@
           if (!overlay) return;
           var value = inputEl ? inputEl.value : "";
           overlay.classList.remove("is-open");
-          if (submit && window.__unityInstance && activeGoName && activeMethod) {
-            try {
-              window.__unityInstance.SendMessage(activeGoName, activeMethod, value);
-            } catch (e) {
-              console.warn("[MobileInput] SendMessage failed:", e);
+          if (window.__unityInstance && activeGoName) {
+            if (submit && activeMethod) {
+              try {
+                window.__unityInstance.SendMessage(activeGoName, activeMethod, value);
+              } catch (e) {
+                console.warn("[MobileInput] SendMessage failed:", e);
+              }
+            } else if (!submit && activeCancelMethod) {
+              try {
+                window.__unityInstance.SendMessage(activeGoName, activeCancelMethod, "");
+              } catch (e) {
+                console.warn("[MobileInput] Cancel SendMessage failed:", e);
+              }
             }
           }
           if (inputEl) inputEl.blur();
+        }
+        if (backspaceBtn) {
+          backspaceBtn.addEventListener("click", function () {
+            if (!inputEl) return;
+            var chars = Array.from(inputEl.value || "");
+            if (chars.length > 0) {
+              chars.pop();
+              inputEl.value = chars.join("");
+              updateCounter();
+            }
+            inputEl.focus();
+          });
+        }
+        if (clearBtn) {
+          clearBtn.addEventListener("click", function () {
+            if (!inputEl) return;
+            inputEl.value = "";
+            updateCounter();
+            inputEl.focus();
+          });
         }
 
         if (inputEl) {
@@ -108,19 +150,26 @@
         if (cancelBtn) cancelBtn.addEventListener("click", function () { closeModal(false); });
         if (confirmBtn) confirmBtn.addEventListener("click", function () { closeModal(true); });
 
-        window.openMobileTextInput = function (goName, callbackMethod, title, currentValue, maxLen) {
+        window.openMobileTextInput = function (goName, callbackMethod, title, currentValue, maxLen, cancelMethod) {
           if (!overlay || !inputEl) return false;
           activeGoName = goName || "";
           activeMethod = callbackMethod || "";
+          activeCancelMethod = cancelMethod || "";
           activeMaxLen = maxLen > 0 ? maxLen : 12;
           if (titleEl) titleEl.textContent = title || "テキスト入力";
           inputEl.maxLength = activeMaxLen;
           inputEl.value = currentValue || "";
           updateCounter();
           overlay.classList.add("is-open");
-          setTimeout(function () {
+          try {
             inputEl.focus();
             inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+          } catch (e) {}
+          setTimeout(function () {
+            try {
+              inputEl.focus();
+              inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+            } catch (e) {}
           }, 40);
           return true;
         };
